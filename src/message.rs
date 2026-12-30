@@ -51,6 +51,17 @@ pub enum Message {
         code: String,
         message: String,
     },
+    /// Sent by the Coordinator when a user's access ends: sign-out on one
+    /// device or everywhere, disabled, deleted, or role changed. The backend
+    /// rejects every site token with `sub == user_id` and
+    /// `iat <= revoked_at`, so a token issued in the same second also counts
+    /// as revoked.
+    AccessRevoked {
+        /// The user's UUID, equal to `sub` in that user's site tokens.
+        user_id: String,
+        /// When access ended, in Unix seconds.
+        revoked_at: i64,
+    },
     /// Any type this version does not know. Ignored, so either side can add
     /// message types without breaking the other.
     #[serde(other)]
@@ -218,5 +229,39 @@ mod tests {
             error.to_json(),
             r#"{"type":"session_error","session_id":"s1","code":"too_many_sessions","message":"limit of 4 reached"}"#
         );
+    }
+
+    fn access_revoked() -> Message {
+        Message::AccessRevoked {
+            user_id: "6d2b8f4e-1c3a-4e7b-9f0d-5a8c2e1b7d34".into(),
+            revoked_at: 1_767_090_000,
+        }
+    }
+
+    const ACCESS_REVOKED_JSON: &str = r#"{"type":"access_revoked","user_id":"6d2b8f4e-1c3a-4e7b-9f0d-5a8c2e1b7d34","revoked_at":1767090000}"#;
+
+    #[test]
+    fn access_revoked_has_a_fixed_wire_form() {
+        assert_eq!(access_revoked().to_json(), ACCESS_REVOKED_JSON);
+        assert_eq!(
+            Message::from_json(ACCESS_REVOKED_JSON).unwrap(),
+            access_revoked()
+        );
+    }
+
+    #[tokio::test]
+    async fn access_revoked_survives_the_quic_framing() {
+        let mut buffer = Vec::new();
+        crate::write_message(&mut buffer, &access_revoked())
+            .await
+            .unwrap();
+        assert_eq!(&buffer[4..], ACCESS_REVOKED_JSON.as_bytes());
+
+        let mut reader = buffer.as_slice();
+        assert_eq!(
+            crate::read_message(&mut reader).await.unwrap(),
+            Some(access_revoked())
+        );
+        assert_eq!(crate::read_message(&mut reader).await.unwrap(), None);
     }
 }
