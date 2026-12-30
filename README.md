@@ -93,11 +93,36 @@ An SDP is usually under 10 KiB. JSON escapes each CRLF line end as `\r\n`,
 which adds 2 bytes per SDP line. A test checks that an offer with a 22 KiB
 SDP, four TURN servers and a 2 KiB token stays under 32 KiB.
 
+## Access revocation
+
+`access_revoked` goes from the Coordinator to the backend when a user's
+access ends:
+
+```json
+{"type":"access_revoked","user_id":"6d2b8f4e-1c3a-4e7b-9f0d-5a8c2e1b7d34","revoked_at":1767090000}
+```
+
+- `user_id` is the user's UUID, equal to `sub` in that user's site tokens.
+- `revoked_at` is an integer, Unix seconds.
+
+The Coordinator sends it to every online backend on the user's sites when the
+user signs out (on one device or everywhere), is disabled, is deleted, or has
+their role changed. It replays the message to a backend that reconnects within
+`ACCESS_REVOCATION_TTL` (10 minutes) of `revoked_at`.
+
+The backend rejects any site token with `sub == user_id` and
+`iat <= revoked_at`. A tie counts as revoked, so a token issued in the same
+second as the revocation is rejected too. The backend keeps each entry for
+`ACCESS_REVOCATION_TTL` (10 minutes) after `revoked_at`.
+
+`session_close` is unchanged. A backend older than v0.4.0 reads
+`access_revoked` as `Unknown` and ignores it, on QUIC and on WSS.
+
 ## Usage
 
 ```toml
 [dependencies]
-reeframe-protocol = { git = "https://github.com/reetmlabs/reeframe-protocol", tag = "v0.3.0" }
+reeframe-protocol = { git = "https://github.com/reetmlabs/reeframe-protocol", tag = "v0.4.0" }
 ```
 
 ```rust
