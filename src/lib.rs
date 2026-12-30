@@ -4,12 +4,14 @@
 mod close;
 mod frame;
 mod message;
+mod revocation;
 mod session;
 mod ws;
 
 pub use close::CloseReason;
 pub use frame::{read_message, write_message, MAX_FRAME_LEN};
 pub use message::Message;
+pub use revocation::ACCESS_REVOCATION_TTL;
 pub use session::{session_error, IceServer};
 pub use ws::{auth_payload, NONCE_LEN, NONCE_TTL, WS_PATH};
 
