@@ -82,7 +82,28 @@ Flow:
    start or keep a session, it sends `session_error` instead, with a `code`
    such as `too_many_sessions`, `invalid_token` or `invalid_offer` (see
    `session_error::*`). New codes may appear, so treat unknown codes as a
-   generic failure.
+   generic failure. In reply to an ICE restart, a failure refuses only the
+   restart (see below).
+
+### ICE restart
+
+A `session_offer` whose `session_id` names a session the backend already
+runs is an ICE restart of that session, not a new session:
+
+- The `site_token` must belong to the same user as the session. Otherwise
+  the backend refuses with `forbidden`.
+- The offer's `ice_servers` replace the ones the session used so far.
+- The backend replies with `session_answer` (with the new SDP) or with
+  `session_error`. On refusal the session keeps running on its current
+  connection.
+- Restart-specific codes:
+  - `forbidden`: the site token belongs to another user than the session's
+    owner.
+  - `restart_in_progress`: a restart for this session is still being
+    answered, or is already done.
+  - `not_found`: the session has ended. A `session_close` for it follows.
+- The general codes still apply, for example `invalid_token` when the token
+  does not verify and `invalid_offer` when the SDP cannot be used.
 
 `ice_servers` entries look like WebRTC's `RTCIceServer`:
 `{"urls":["turn:turn.example.com:3478"],"username":"...","credential":"..."}`.
@@ -122,7 +143,7 @@ second as the revocation is rejected too. The backend keeps each entry for
 
 ```toml
 [dependencies]
-reeframe-protocol = { git = "https://github.com/reetmlabs/reeframe-protocol", tag = "v0.4.0" }
+reeframe-protocol = { git = "https://github.com/reetmlabs/reeframe-protocol", tag = "v0.5.0" }
 ```
 
 ```rust

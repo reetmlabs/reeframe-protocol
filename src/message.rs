@@ -25,6 +25,8 @@ pub enum Message {
     /// Sent by the Coordinator to start a WebRTC session. `session_id` is a
     /// UUID the Coordinator picks, and `site_token` is a Coordinator-signed
     /// site JWT with `aud` set to the backend's id, which the backend verifies.
+    /// An offer for a session the backend already runs is an ICE restart: the
+    /// backend answers or refuses it, and a refusal leaves the session running.
     SessionOffer {
         session_id: String,
         sdp: String,
