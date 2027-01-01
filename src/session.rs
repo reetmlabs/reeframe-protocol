@@ -23,6 +23,14 @@ pub mod session_error {
     pub const INVALID_TOKEN: &str = "invalid_token";
     /// The SDP of the offer could not be used.
     pub const INVALID_OFFER: &str = "invalid_offer";
+    /// An ICE restart was refused because its `site_token` belongs to another
+    /// user than the one who owns the session.
+    pub const FORBIDDEN: &str = "forbidden";
+    /// An ICE restart was refused because a restart for this session is
+    /// still being answered, or was already answered.
+    pub const RESTART_IN_PROGRESS: &str = "restart_in_progress";
+    /// The session has ended. A `session_close` for it follows.
+    pub const NOT_FOUND: &str = "not_found";
 }
 
 #[cfg(test)]
@@ -54,5 +62,16 @@ mod tests {
         let json = r#"{"urls":["turn:turn.example.com:3478?transport=udp","turns:turn.example.com:5349"],"username":"user","credential":"secret"}"#;
         assert_eq!(serde_json::to_string(&server).unwrap(), json);
         assert_eq!(serde_json::from_str::<IceServer>(json).unwrap(), server);
+    }
+
+    // Both sides match on these strings, so they must never change.
+    #[test]
+    fn session_error_codes_have_fixed_values() {
+        assert_eq!(session_error::TOO_MANY_SESSIONS, "too_many_sessions");
+        assert_eq!(session_error::INVALID_TOKEN, "invalid_token");
+        assert_eq!(session_error::INVALID_OFFER, "invalid_offer");
+        assert_eq!(session_error::FORBIDDEN, "forbidden");
+        assert_eq!(session_error::RESTART_IN_PROGRESS, "restart_in_progress");
+        assert_eq!(session_error::NOT_FOUND, "not_found");
     }
 }
