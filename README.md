@@ -68,6 +68,7 @@ names its session by `session_id`, a UUID the Coordinator picks.
 | `session_candidate` | Coordinator -> backend | `session_id`, `candidate`, `sdp_mid`, `sdp_mline_index` |
 | `session_close` | either | `session_id`, `reason` |
 | `session_error` | backend -> Coordinator | `session_id`, `code`, `message` |
+| `session_list` | backend -> Coordinator | `session_ids` |
 
 Flow:
 
@@ -113,6 +114,45 @@ Size: a session offer must fit in one QUIC frame of `MAX_FRAME_LEN` (64 KiB).
 An SDP is usually under 10 KiB. JSON escapes each CRLF line end as `\r\n`,
 which adds 2 bytes per SDP line. A test checks that an offer with a 22 KiB
 SDP, four TURN servers and a 2 KiB token stays under 32 KiB.
+
+### Session list after reconnect
+
+The Coordinator keeps a backend's sessions across a control reconnect, but
+either side may have lost some: the backend process restarted, or the
+Coordinator restarted or ended a session while the backend was away.
+`session_list` lets both sides agree again.
+
+```json
+{"type":"session_list","session_ids":["0b6f7c3e-4c1a-4f0e-9a51-2d3c1f6b8e10","a2b94d1e-7f3c-4b8a-9e6d-1c5f0a3b2e47"]}
+```
+
+- `session_ids` holds the ids, from `session_offer`, of every session the
+  backend runs for this Coordinator, in any state, including ones still
+  connecting. An empty array means none. The order does not matter.
+- The backend sends it once on every new control connection, before any other
+  message on it: on WSS right after `auth_ok`, on QUIC as its first message.
+- It is a full snapshot taken when sent. An offer that arrives later is not in
+  it and does not need to be. Sending it again later is allowed, and the
+  Coordinator reconciles each time.
+- A list that does not fit in one frame of `MAX_FRAME_LEN` (64 KiB) is left
+  out, never sent in part, because a partial list would make the Coordinator
+  drop the missing sessions. Each UUID takes 39 bytes in the array, so about
+  1,600 ids fit. `write_message` refuses an oversized message without writing
+  anything, so the backend can skip the list and carry on.
+
+For the backend that sent the list, the Coordinator:
+
+1. Forgets each session it has for that backend that is not in the list. This
+   does not apply to a session whose first offer is still waiting for its
+   answer. A restart waiting for an answer for a forgotten session fails like
+   one that got `not_found`.
+2. Sends `session_close` with reason `"unknown session"` for each listed id it
+   does not know, and the backend ends those sessions.
+
+There is no other reply. An older Coordinator reads `session_list` as
+`Unknown` and ignores it. An older backend never sends it, and the
+Coordinator then keeps trusting that its sessions still exist. Either side can
+ship first.
 
 ## Access revocation
 
