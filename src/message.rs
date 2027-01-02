@@ -53,6 +53,13 @@ pub enum Message {
         code: String,
         message: String,
     },
+    /// Sent by the backend once on every new control connection, before any
+    /// other message: right after `auth_ok` on WSS, first on QUIC. It lists
+    /// every session the backend runs for this Coordinator, in any state, so
+    /// both sides agree on which sessions exist after a reconnect. An empty
+    /// list means none. The backend leaves it out if it does not fit in one
+    /// frame, because a partial list would make the Coordinator drop sessions.
+    SessionList { session_ids: Vec<String> },
     /// Sent by the Coordinator when a user's access ends: sign-out on one
     /// device or everywhere, disabled, deleted, or role changed. The backend
     /// rejects every site token with `sub == user_id` and
@@ -264,6 +271,44 @@ mod tests {
             crate::read_message(&mut reader).await.unwrap(),
             Some(access_revoked())
         );
+        assert_eq!(crate::read_message(&mut reader).await.unwrap(), None);
+    }
+
+    #[test]
+    fn session_list_has_a_fixed_wire_form() {
+        let list = Message::SessionList {
+            session_ids: vec![
+                "0b6f7c3e-4c1a-4f0e-9a51-2d3c1f6b8e10".into(),
+                "a2b94d1e-7f3c-4b8a-9e6d-1c5f0a3b2e47".into(),
+            ],
+        };
+        let json = r#"{"type":"session_list","session_ids":["0b6f7c3e-4c1a-4f0e-9a51-2d3c1f6b8e10","a2b94d1e-7f3c-4b8a-9e6d-1c5f0a3b2e47"]}"#;
+        assert_eq!(list.to_json(), json);
+        assert_eq!(Message::from_json(json).unwrap(), list);
+    }
+
+    // An empty list is meaningful: the backend runs no sessions.
+    #[test]
+    fn an_empty_session_list_is_an_empty_array() {
+        let empty = Message::SessionList {
+            session_ids: Vec::new(),
+        };
+        let json = r#"{"type":"session_list","session_ids":[]}"#;
+        assert_eq!(empty.to_json(), json);
+        assert_eq!(Message::from_json(json).unwrap(), empty);
+    }
+
+    #[tokio::test]
+    async fn session_list_survives_the_quic_framing() {
+        let list = Message::SessionList {
+            session_ids: vec!["0b6f7c3e-4c1a-4f0e-9a51-2d3c1f6b8e10".into()],
+        };
+        let mut buffer = Vec::new();
+        crate::write_message(&mut buffer, &list).await.unwrap();
+        assert_eq!(&buffer[4..], list.to_json().as_bytes());
+
+        let mut reader = buffer.as_slice();
+        assert_eq!(crate::read_message(&mut reader).await.unwrap(), Some(list));
         assert_eq!(crate::read_message(&mut reader).await.unwrap(), None);
     }
 }

@@ -4,7 +4,8 @@
 use reeframe_protocol::{read_message, write_message, Message};
 use serde::Deserialize;
 
-/// The shape of `Message` in v0.3.0, before `access_revoked` existed.
+/// A cut-down older `Message` that knows neither `access_revoked` nor
+/// `session_list`.
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum OlderMessage {
@@ -93,4 +94,31 @@ async fn extra_fields_on_access_revoked_are_ignored() {
         Message::from_json(std::str::from_utf8(body).unwrap()).unwrap(),
         access_revoked()
     );
+}
+
+fn session_list() -> Message {
+    Message::SessionList {
+        session_ids: vec!["0b6f7c3e-4c1a-4f0e-9a51-2d3c1f6b8e10".into()],
+    }
+}
+
+#[test]
+fn an_older_coordinator_reads_session_list_as_unknown_over_websocket() {
+    let older: OlderMessage = serde_json::from_str(&session_list().to_json()).unwrap();
+    assert_eq!(older, OlderMessage::Unknown);
+}
+
+// The backend sends session_list first on a new QUIC connection, so an older
+// Coordinator must skip it and still read the ping behind it.
+#[tokio::test]
+async fn an_older_coordinator_reads_session_list_as_unknown_over_quic() {
+    let mut buffer = Vec::new();
+    write_message(&mut buffer, &session_list()).await.unwrap();
+    write_message(&mut buffer, &Message::Ping).await.unwrap();
+
+    let older: Vec<OlderMessage> = frames(&buffer)
+        .into_iter()
+        .map(|body| serde_json::from_slice(body).unwrap())
+        .collect();
+    assert_eq!(older, [OlderMessage::Unknown, OlderMessage::Ping]);
 }
