@@ -178,4 +178,33 @@ mod tests {
         write_message(&mut buffer, &offer).await.unwrap();
         assert!(buffer.len() < MAX_FRAME_LEN as usize / 2);
     }
+
+    fn session_list(len: usize) -> Message {
+        Message::SessionList {
+            session_ids: (0..len)
+                .map(|i| format!("00000000-0000-4000-8000-{i:012}"))
+                .collect(),
+        }
+    }
+
+    // Each UUID takes 39 bytes in the array, so one frame holds about 1,680.
+    #[tokio::test]
+    async fn a_session_list_of_1600_ids_fits_in_one_frame() {
+        let mut buffer = Vec::new();
+        write_message(&mut buffer, &session_list(1600))
+            .await
+            .unwrap();
+        assert!(buffer.len() <= 4 + MAX_FRAME_LEN as usize);
+    }
+
+    // The backend leaves out a list that does not fit. The refusal writes
+    // nothing, so the stream stays usable for the next message.
+    #[tokio::test]
+    async fn an_oversized_session_list_is_refused_without_writing() {
+        let mut buffer = Vec::new();
+        assert!(write_message(&mut buffer, &session_list(1700))
+            .await
+            .is_err());
+        assert!(buffer.is_empty());
+    }
 }
